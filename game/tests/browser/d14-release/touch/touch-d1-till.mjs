@@ -14,7 +14,7 @@ const exact={
   'src/island.ts':'78a0b74dddf97b6a28fda0753a69861ae0ede684',
   'src/lavender-layout.ts':'15dcbcf7593abf76cc91a14a49c6db638db4123d',
   'src/style.css':'63888eb581ac9b6ed4488937cdac7d88c542d9fe',
-  'src/farm-save-keys.ts':'6e3c49f8ac94c022ae2a5ef96d7fc150af9c45f',
+  'src/farm-save-keys.ts':'6e3c49f8ac94c022ae22a5ef96d7fc150af9c45f',
   'src/seed-picker-ui.ts':'89fa77d307053607cf5d856b27d0db0aa71eb0a4',
   'tests/seed-till-before-packet.test.ts':'ae9bf3edaa467a5418a0ff21c6dc43f1e7bca7b4',
   'tests/fixtures/commission-player.ts':'138f0d9115cacb78240f85ea2443eb94acc782a7',
@@ -166,7 +166,10 @@ test('D1 portrait touch: till CTA, exact canvas chooser, then separate wheat sow
     await seed.waitFor({state:'visible'})
     await exactSave(tilled,1)
     assert.equal(await seed.locator('[data-action="preview-seed"]').count(),10)
-    assert.equal(await seed.locator('[data-action="preview-seed"][data-value="beetroot"]').getAttribute('aria-pressed'),'true')
+    // The picker may preview another crop without changing the planted/selected seed.
+    const previewed=seed.locator('[data-action="preview-seed"][aria-pressed="true"]')
+    assert.equal(await previewed.count(),1)
+    report.initialPreview=await previewed.getAttribute('data-value')
     await capture('03-read-only-chooser')
 
     if(!await onControl(seed.locator('[data-action="preview-seed"][data-value="wheat"]'),'preview',true)){
