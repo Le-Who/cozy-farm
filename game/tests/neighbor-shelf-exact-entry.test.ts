@@ -113,9 +113,10 @@ function scene(farm:farmApi.FarmState, beforeMount?:()=>void) {
         requestAnimationFrame:()=>1,cancelAnimationFrame(){}})(element,options)
     }}
   const api=vm(dispatch,ctx)
-  function press(s:string){const target=host.querySelector(s);assert.ok(target,s);target.focus();listeners.get('click')!({target,detail:0})}
+  function clickNode(target:Element){target.focus();listeners.get('click')!({target,detail:0})}
+  function press(s:string){const target=host.querySelector(s);assert.ok(target,s);clickNode(target)}
   const selected=()=>Number(nodes.find(n=>n.hasAttribute('data-slot')&&n.getAttribute('aria-pressed')==='true')?.getAttribute('data-slot'))
-  return {ctx,host,focused,events,writes,selected,enter:()=>api.recall() as Promise<void>,press}
+  return {ctx,host,focused,events,writes,selected,enter:()=>api.recall() as Promise<void>,press,clickNode}
 }
 
 test('Bea’s earned missing treat opens the occupied exact shelf, focuses it, and changes nothing before an explicit action',async()=>{
@@ -161,4 +162,57 @@ test('direct shop and a stale or replaced listing never select the neighbor’s 
   await race.enter()
   assert.equal(race.selected(),1);assert.deepEqual(race.focused,[]);assert.equal(race.writes.length,0)
   assert.doesNotMatch(race.host.innerHTML,/value="16" aria-label="Цена за одну штуку в монетах"/)
+})
+
+test('taking one portion from Bea’s exact shelf leaves the second jar in the shop at its original price',async()=>{
+  const farm=earned(), before=structuredClone(farm), shop=scene(farm)
+  await shop.enter()
+  assert.match(shop.host.innerHTML,/>Вернуть 1 в припасы<\/button>/)
+  assert.ok(shop.host.querySelector('[data-return]'),'the existing full-withdraw action is still available')
+  assert.deepEqual(farm,before);assert.equal(shop.writes.length,0)
+  shop.press('[data-slot="0"]')
+  assert.equal(shop.host.querySelector('[data-return-one]'),null)
+  shop.press('[data-slot="2"]')
+  const old=shop.host.querySelector('[data-return-one]')!
+  assert.ok(old)
+  shop.press('[data-return-one]')
+  shop.clickNode(old)
+  assert.equal(shop.writes.length,1)
+  assert.equal(farm.culinary.stock.s1,1)
+  assert.deepEqual(farm.bayShop.slots[2],{...before.bayShop.slots[2]!,quantity:1})
+  assert.deepEqual(farm.bayShop.slots[0],before.bayShop.slots[0])
+  assert.deepEqual([farm.coins,farm.bayShop.sold,farm.bayShop.revenue],[before.coins,before.bayShop.sold,before.bayShop.revenue])
+  assert.equal(shop.host.querySelector('[data-return-one]'),null)
+  shop.press('[data-close]')
+  assert.equal(shop.ctx.panel,'neighbor')
+  assert.equal(JSON.stringify(shop.ctx.communityRequest),JSON.stringify({kind:'neighbor',resident:'bea',planId:plan}))
+  assert.equal(farm.neighbors.bea.completed,0)
+  const assembly={kind:'table',settled:true,placements:[{slot:'food',x:0,y:0},{slot:'cup',x:-.5,y:.2},{slot:'flowers',x:.5,y:.2}]} as const
+  assert.ok(farmApi.finishNeighborPlan(farm,plan,assembly).ok)
+  assert.deepEqual([farm.culinary.stock.s1,farm.bayShop.slots[2]?.quantity,farm.coins-before.coins,farm.neighbors.bea.completed],[0,1,31,1])
+})
+
+test('a real buyer reducing the offered shelf to one makes the old one-portion confirmation harmless',async()=>{
+  const farm=earned(), shop=scene(farm)
+  assert.ok(model.setBayShopPrice(farm.bayShop,0,10_000))
+  assert.ok(model.setBayShopPrice(farm.bayShop,2,1))
+  await shop.enter()
+  shop.press('[data-open]')
+  const old=shop.host.querySelector('[data-return-one]')!
+  assert.ok(old)
+  const sales:model.BayShopSale[]=[]
+  for(let i=0;i<12&&!sales.length;i++)sales.push(...model.advanceBayShop(farm.bayShop,1000))
+  assert.equal(sales.length,1)
+  assert.equal(sales[0].product.id,food)
+  assert.equal(farm.bayShop.slots[2]?.quantity,1)
+  const afterSale=structuredClone(farm), writes=shop.writes.length
+  shop.clickNode(old)
+  assert.deepEqual(farm,afterSale);assert.equal(shop.writes.length,writes)
+  assert.equal(shop.host.querySelector('[data-return-one]'),null)
+  shop.clickNode(old)
+  assert.deepEqual(farm,afterSale);assert.equal(shop.writes.length,writes)
+  shop.press('[data-return]')
+  assert.equal(farm.culinary.stock.s1,1)
+  assert.equal(farm.bayShop.slots[2],null)
+  assert.equal(farm.bayShop.sold,1)
 })

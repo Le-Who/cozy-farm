@@ -3,7 +3,7 @@ import { bayShopDayGuidance } from './bay-shop-day'
 import { bayShopPurchaseReaction } from './bay-shop-speech'
 import { ruCount } from './ru'
 import {
-  advanceBayShop, bayShopPhaseDuration, bayShopVisitors, removeBayShopStock, setBayShopOpen,
+  advanceBayShop, bayShopPhaseDuration, bayShopVisitors, removeBayShopStock, returnOneBayShopStock, setBayShopOpen,
   setBayShopPrice, syncBayShopProducts, type BayShopProduct, type BayShopState, type BayShopStock, type BayShopVisitorId,
 } from './bay-shop-model.ts';
 import './bay-shop.css';
@@ -73,6 +73,13 @@ export function mountBayShop(host: HTMLElement, options: BayShopOptions): { dest
   function saveChanges() { options.onChange(); savedShopState = JSON.stringify(state); }
   let selected = state.slots.findIndex(slot => slot === null); if (selected < 0) selected = 0;
   type ShelfListing = { slot: NonNullable<BayShopState['slots'][number]>; product: BayShopProduct; price: number };
+  let meetingShelf: { index: number; slot: ShelfListing['slot']; product: BayShopProduct; day: number } | undefined;
+  function returnOneQuote() {
+    const slot = state.slots[selected];
+    if (meetingShelf?.index === selected && slot && slot === meetingShelf.slot &&
+        slot.product === meetingShelf.product && state.businessDay === meetingShelf.day && slot.quantity > 1)
+      return `${slot.quantity}:${state.sold}`;
+  }
   type LiveRefill = ShelfListing & { index: number; day: number };
   let mountedLiveRefill: LiveRefill | undefined;
   let pending: { id: string; identity: string; quantity: string; listScroll: number; soldShelf?: number; liveRefill?: LiveRefill; replacing?: ShelfListing; refill?: ShopRecipeRefill } | undefined;
@@ -161,12 +168,14 @@ export function mountBayShop(host: HTMLElement, options: BayShopOptions): { dest
     const refill = selectedShelfStock(products);
     if (refill && slot && slot.quantity > 0)
       mountedLiveRefill = { index: selected, slot, product: slot.product, price: slot.price, day: state.businessDay };
+    const onePortion = returnOneQuote();
     const selectedPanel = slot ? `<div class="bay-shop-selected">
       ${refill ? stockButton(refill,selected,mountedLiveRefill) : `<span class="bay-shop-selected-art">${art(slot.product)}</span><div><strong data-user-text>${escape(slot.product.name)}</strong><span>На полке ×${slot.quantity}</span></div>`}
       <label class="bay-shop-price">За 1 шт. <span><input data-price type="number" inputmode="numeric" min="1" max="10000" step="1" value="${slot.price}" aria-label="Цена за одну штуку в монетах"><span aria-hidden="true">●</span></span></label>
       <div class="bay-shop-price-presets" aria-label="Быстрая цена">${[[.8, '−20%'], [1, 'Обычно'], [1.35, '+35%']].map(([factor, label]) => `<button type="button" data-price-factor="${factor}" aria-label="${label}: ${Math.max(1, Math.round(slot.product.basePrice * Number(factor)))} монет" aria-pressed="${slot.price === Math.max(1, Math.round(slot.product.basePrice * Number(factor)))}">${label}</button>`).join('')}</div>
       <button type="button" class="bay-shop-return" data-return aria-label="${shopReturnLabel(slot.quantity)}" title="${shopReturnLabel(slot.quantity)}">↶</button>
       <p class="bay-shop-remainder" data-shelf-quote>${shopRemainderQuote(slot.quantity,slot.price)}</p>
+      ${onePortion ? `<div class="bay-shop-quantity-actions bay-shop-one-return"><button type="button" data-return-one="${onePortion}">Вернуть 1 в припасы</button></div>` : ''}
       </div>` : `<p class="bay-shop-empty-slot">Выберите товар и количество для полки.</p>`;
     const groups = shopStockGroups(products,stockGroup);
     if (!groups.some(([id]) => id === stockGroup)) stockGroup = 'all';
@@ -332,6 +341,18 @@ export function mountBayShop(host: HTMLElement, options: BayShopOptions): { dest
       if (returned && returned.quantity > 0) options.returnStock(returned.id, returned.quantity);
       notice = returned?.quantity ? 'Товары в припасах.' : 'Место на прилавке освобождено.'; changed(); return;
     }
+    if (button.hasAttribute('data-return-one')) {
+      if (pending || tab !== 'stock' || returnOneQuote() !== button.getAttribute('data-return-one')) { render(); return; }
+      const id = returnOneBayShopStock(state, selected);
+      if (!id) { render(); return; }
+      meetingShelf = undefined;
+      lastRefusal = undefined;
+      options.returnStock(id, 1);
+      notice = '1 порция в припасах.';
+      changed();
+      host.querySelector<HTMLElement>(`[data-slot="${selected}"]`)?.focus({preventScroll:true});
+      return;
+    }
     if (button.dataset.priceFactor) {
       const slot = state.slots[selected]; if (!slot) return;
       const price = Math.max(1, Math.min(10_000, Math.round(slot.product.basePrice * Number(button.dataset.priceFactor))));
@@ -473,6 +494,8 @@ export function mountBayShop(host: HTMLElement, options: BayShopOptions): { dest
       if (destroyed || pending || tab !== 'stock') return;
       const index = state.slots.findIndex(slot => slot && slot.quantity > 0 && slot.product.id === id && slot.product.identity === id);
       if (index < 0) return;
+      const slot = state.slots[index]!;
+      meetingShelf = { index, slot, product: slot.product, day: state.businessDay };
       selected = index;
       render();
       host.querySelector<HTMLElement>(`[data-slot="${index}"]`)?.focus({preventScroll:true});

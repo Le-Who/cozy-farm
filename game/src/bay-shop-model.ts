@@ -93,6 +93,14 @@ export function removeBayShopStock(state: BayShopState, index: number): { id: st
   state.slots[index] = null;
   return { id: slot.product.id, quantity: slot.quantity };
 }
+/** Return one portion without delisting the last one or changing the shelf price. */
+export function returnOneBayShopStock(state: BayShopState, index: number): string | undefined {
+  if (!integer(index, 3)) return;
+  const slot = state.slots[index];
+  if (!slot || slot.quantity < 2) return;
+  slot.quantity--;
+  return slot.product.id;
+}
 export function setBayShopPrice(state: BayShopState, index: number, price: number): boolean {
   if (!integer(index, 3) || !integer(price, 10_000) || price < 1 || !state.slots[index]) return false;
   state.slots[index]!.price = price;
