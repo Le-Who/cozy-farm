@@ -1,0 +1,385 @@
+diff --git a/game/src/bay-shop.ts b/game/src/bay-shop.ts
+index 1cd9315a4e5e3946a2a936be5e54d8475b615d34..dc2c259184d208ca5977696add919a3b95d64add 100644
+--- a/game/src/bay-shop.ts
++++ b/game/src/bay-shop.ts
+@@ -20,6 +20,8 @@ type GroupedStock = BayShopStock & { group?: BayShopStockGroup };
+ export type BayShopOptions = {
+   state: BayShopState;
+   stockProduct?: string;
++  recoverProduct?: string;
++  returnToNeighbor?: boolean;
+   returnToMarketOrders?: boolean;
+   returnToMarketHarvest?: boolean;
+   catalog?: readonly BayShopProduct[];
+@@ -68,6 +70,15 @@ export function mountBayShop(host: HTMLElement, options: BayShopOptions): {
+   let selected = state.slots.findIndex(slot => slot === null); if (selected < 0) selected = 0;
+   let pending: { id: string; identity: string; quantity: string; listScroll: number; deskScroll: number; replacement?: NonNullable<BayShopSlot> } | undefined;
+   let returnPending: { slot: NonNullable<BayShopSlot>; quantity: string } | undefined;
++  const recoveryIndex = options.recoverProduct === undefined ? -1 : state.slots.findIndex(slot =>
++    slot && slot.quantity > 0 && slot.product.id === options.recoverProduct && slot.product.identity === options.recoverProduct);
++  const recovery = state.slots[recoveryIndex];
++  if (recovery) {
++    selected = recoveryIndex;
++    if (recovery.quantity > 1) returnPending = { slot: recovery, quantity: '1' };
++  }
++  const recoveryHeading = (slot: BayShopSlot) => recovery && recovery === slot
++    ? ' data-neighbor-shelf-result tabindex="-1"' : '';
+   let stockGroup: StockGroup = 'all', stockListScroll = 0;
+   const partialReturn = () => {
+     const slot = state.slots[selected];
+@@ -115,12 +126,12 @@ export function mountBayShop(host: HTMLElement, options: BayShopOptions): {
+         <p data-stock-preview role="status"></p><div class="bay-shop-quantity-actions"><button type="submit" data-stock-confirm data-action="shop-stock-confirm">Выставить</button><button type="button" data-stock-cancel>Отмена</button></div></form></div>`;
+     }
+     const draft = partialReturn();
+-    if (draft) return `<div class="bay-shop-quantity"><h3 data-user-text>${escape(draft.slot.product.name)}</h3>
++    if (draft) return `<div class="bay-shop-quantity"><h3 data-user-text${recoveryHeading(draft.slot)}>${escape(draft.slot.product.name)}</h3>
+       <p>Место ${selected + 1} · за 1: ${ruCount(draft.slot.price,'монета','монеты','монет')}</p>
+       <form data-return-form><label>Количество в припасы<input data-return-quantity type="number" inputmode="numeric" min="1" max="${draft.slot.quantity - 1}" step="1" value="${escape(draft.quantity)}"></label>
+       <p data-return-preview role="status"></p><div class="bay-shop-quantity-actions"><button type="submit" data-return-confirm data-action="shop-return-confirm">Вернуть в припасы</button><button type="button" data-return-cancel data-action="shop-return-cancel">Отмена</button></div></form></div>`;
+     const selectedPanel = slot ? `<div class="bay-shop-selected">
+-      <span class="bay-shop-selected-art">${art(slot.product)}</span><div><strong data-user-text>${escape(slot.product.name)}</strong><span>На полке ×${slot.quantity}</span></div>
++      <span class="bay-shop-selected-art">${art(slot.product)}</span><div><strong data-user-text${recoveryHeading(slot)}>${escape(slot.product.name)}</strong><span>На полке ×${slot.quantity}</span></div>
+       <label class="bay-shop-price">За 1 шт. <span><input data-price type="number" inputmode="numeric" min="1" max="10000" step="1" value="${slot.price}" aria-label="Цена за одну штуку в монетах"><span aria-hidden="true">●</span></span></label>
+       <div class="bay-shop-price-presets" aria-label="Быстрая цена">${[[.8, '−20%'], [1, 'Обычно'], [1.35, '+35%']].map(([factor, label]) => `<button type="button" data-price-factor="${factor}" aria-label="${label}: ${Math.max(1, Math.round(slot.product.basePrice * Number(factor)))} монет" aria-pressed="${slot.price === Math.max(1, Math.round(slot.product.basePrice * Number(factor)))}">${label}</button>`).join('')}</div>
+       <button type="button" class="bay-shop-return" data-return aria-label="${shopReturnLabel(slot.quantity)}" title="${shopReturnLabel(slot.quantity)}">↶</button>
+@@ -153,10 +164,12 @@ export function mountBayShop(host: HTMLElement, options: BayShopOptions): {
+     const focusValue = returnStock?.id ?? (focusAttribute ? active!.getAttribute(focusAttribute)! : '');
+     const scroll = returnStock?.deskScroll ?? host.querySelector('.bay-shop-desk-content')?.scrollTop ?? 0;
+     const harvestReturn = !options.stockProduct && options.returnToMarketHarvest;
+-    const closeLabel = options.stockProduct ? 'К рецепту' : harvestReturn ? 'К урожаю' : options.returnToMarketOrders ? 'К заказам рынка' : 'Вернуться в бухту';
++    const meetingReturn = !options.stockProduct && options.returnToNeighbor;
++    const namedReturn = harvestReturn || meetingReturn;
++    const closeLabel = options.stockProduct ? 'К рецепту' : meetingReturn ? 'К встрече' : harvestReturn ? 'К урожаю' : options.returnToMarketOrders ? 'К заказам рынка' : 'Вернуться в бухту';
+     rendering = true;
+     host.innerHTML = `<section class="bay-shop" aria-label="Своя лавка у моря">
+-      <header class="bay-shop-header"><div><h2>Своя лавка</h2></div><div class="bay-shop-header-actions"><button type="button" class="bay-shop-open" data-open aria-pressed="${state.open}"${canToggleOpen() ? '' : ' disabled'}>${state.open ? 'Закрыть лавку' : 'Открыть лавку'}</button><button type="button" class="bay-shop-close${harvestReturn ? ' bay-shop-harvest-return' : ''}" data-close aria-label="${closeLabel}" title="${options.stockProduct ? closeLabel : closeLabel + '; работа лавки не меняется'}">${harvestReturn ? closeLabel : '×'}</button></div></header>
++      <header class="bay-shop-header"><div><h2>Своя лавка</h2></div><div class="bay-shop-header-actions"><button type="button" class="bay-shop-open" data-open aria-pressed="${state.open}"${canToggleOpen() ? '' : ' disabled'}>${state.open ? 'Закрыть лавку' : 'Открыть лавку'}</button><button type="button" class="bay-shop-close${namedReturn ? ' bay-shop-harvest-return' : ''}" data-close aria-label="${closeLabel}" title="${options.stockProduct ? closeLabel : closeLabel + '; работа лавки не меняется'}">${namedReturn ? closeLabel : '×'}</button></div></header>
+       <div class="bay-shop-scene"><div class="bay-shop-stage" style="background-image:url('${escape(options.background ?? '/art/lavender/bay/shop.webp')}')">
+         <div class="bay-shop-display" aria-label="Четыре места на прилавке">${state.slots.map((slot, index) => `<button type="button" class="bay-shop-shelf ${index === selected ? 'is-selected' : ''}" data-user-text data-slot="${index}" aria-pressed="${index === selected}" aria-label="Место ${index + 1}${slot ? `: ${escape(slot.product.name)}, остаток ${slot.quantity}, цена ${slot.price} монет` : ': свободно'}">
+           <span class="bay-shop-shelf-product">${slot && slot.quantity > 0 ? art(slot.product) : `<span class="bay-shop-shelf-empty">${slot ? 'Продано' : '+'}</span>`}</span>${slot ? `<span class="bay-shop-shelf-label">${money(slot.price)} <span aria-hidden="true">●</span><small>×${slot.quantity}</small></span>` : ''}</button>`).join('')}</div>
+diff --git a/game/src/main.ts b/game/src/main.ts
+index 8d09a506c76079d725b05e03695aab643a36d309..4dd23cbeba840f41633097e8983bb4a4910ff4b8 100644
+--- a/game/src/main.ts
++++ b/game/src/main.ts
+@@ -1868,6 +1868,7 @@ type PanelVisit = {
+   marketSaleGrid?: {key:string; scroll:number};
+   marketHarvestTrail?: PanelVisit[]; // Home-only history carried by this exact trip to Own Shop.
+   shopBuyer?: { id: BayShopVisitorId; day: number }; // Only the Buyers visit that opened Orders.
++  neighborShelf?: { food: FoodOfferId; preview: boolean }; // A one-time preview from this exact local meeting.
+   guideGardenOpen: boolean;
+   homeServicesOpen: boolean;
+   orchardStorage?: { pick: NonNullable<ReturnType<TreeStorageChoice['blockedOrchardPick']>>; freed?: { slot: number; undoId: number } };
+@@ -2130,7 +2131,10 @@ function openShopScene(host:HTMLElement) {
+     return {...row,group,quantity:availableShopGoods(farm,row.id,row.quantity)}
+   }).filter(row => row.quantity>0)
+   const previous = panelHistory.at(-1)
+-  const options:BayShopOptions = {state:farm.bayShop,products,catalog,stockProduct:nextShopStock,
++  const shelf = previous?.panel === 'neighbor' ? previous.neighborShelf : undefined
++  const recoverProduct = shelf?.preview ? shelf.food : undefined
++  if (shelf) shelf.preview = false
++  const options:BayShopOptions = {state:farm.bayShop,products,catalog,stockProduct:nextShopStock,recoverProduct,returnToNeighbor:!!shelf,
+     returnToMarketOrders:previous?.panel==='market'&&previous.marketTab==='orders',
+     returnToMarketHarvest:!!previous?.marketHarvestTrail,
+     takeStock:(id,n)=>{ const reserved=reserveShopGoods(farm,id,n); if(reserved)status(); return reserved },
+@@ -2968,7 +2972,7 @@ async function visitPanelAt(destination: typeof farm.island, next: Panel, ferryM
+ function openGuidedMarket(tab?: string) {
+   openPanel('market',true,farm.island,'page.unfold',undefined,{readyOrder:tab==='orders'})
+ }
+-function openPanel(next: Panel, remember = true, destinationIsland = farm.island, cue = 'page.unfold', recipeTarget?: string, entry?: { hiveFlower?: number; seedPreview?: CropId; grillFish?: FishId; readyOrder?: boolean; marketOrderDish?: KitchenOrderDish; firstTartPantry?: true; incubatorWarehouse?: true; orchardTree?: string; apiaryBeforeHarvest?: PanelVisit['apiaryBeforeHarvest'] }) {
++function openPanel(next: Panel, remember = true, destinationIsland = farm.island, cue = 'page.unfold', recipeTarget?: string, entry?: { hiveFlower?: number; seedPreview?: CropId; grillFish?: FishId; readyOrder?: boolean; marketOrderDish?: KitchenOrderDish; firstTartPantry?: true; incubatorWarehouse?: true; orchardTree?: string; apiaryBeforeHarvest?: PanelVisit['apiaryBeforeHarvest']; neighborShelfFood?: FoodOfferId }) {
+   if(next!==panel&&salePresentation.place)salePresentation.reset()
+   if (island.isCrossing()) return
+   const mapDeadline = (panel !== next || !dialog.open) && cue === 'page.unfold' && (next === 'guide' || next === 'boat') ? performance.now() + 160 : undefined
+@@ -2996,6 +3000,8 @@ function openPanel(next: Panel, remember = true, destinationIsland = farm.island
+       const visit = rememberPanel()
+       if (entry?.firstTartPantry) visit.firstTartPantry = { selected: selectedMarketOrder }
+       if (entry?.apiaryBeforeHarvest && panel === 'hive' && next === 'cape-upgrade') visit.apiaryBeforeHarvest = entry.apiaryBeforeHarvest
++      if (entry?.neighborShelfFood && panel === 'neighbor' && next === 'bay-shop')
++        visit.neighborShelf = { food: entry.neighborShelfFood, preview: true }
+       if (entry?.incubatorWarehouse && panel === 'coop')
+         visit.incubatorWarehouse = {forecastOpen:dialogContent.querySelector<HTMLDetailsElement>('.coop-forecast')?.open === true}
+       if (next === 'kitchen' && entry?.marketOrderDish && visit.marketOrder
+@@ -3074,7 +3080,8 @@ function openPanel(next: Panel, remember = true, destinationIsland = farm.island
+   }
+   if (next === 'bay-freight' && ferryArrival.take(farm.freight.expeditions.active,dialog.open)) presentFerryArrival(dialogContent)
+   updateCommunityReturn()
+-  const sceneEntry = next === 'bay-shop' ? (nextShopStock ? dialogContent.querySelector<HTMLInputElement>('[data-stock-quantity]') : null) ?? dialogContent.querySelector<HTMLElement>('.bay-shop-close')
++  const sceneEntry = next === 'bay-shop' ? (nextShopStock ? dialogContent.querySelector<HTMLInputElement>('[data-stock-quantity]') : null)
++    ?? dialogContent.querySelector<HTMLElement>('[data-neighbor-shelf-result]') ?? dialogContent.querySelector<HTMLElement>('.bay-shop-close')
+     : next === 'bay-freight' ? dialogContent.querySelector<HTMLElement>('.bay-freight [data-action="close"]')
+     : next === 'bay-music' ? dialogContent.querySelector<HTMLElement>(musicView?.sheet ? '.bay-music-sheet-close' : '.bay-music-close')
+     : next === 'workshop' ? dialogContent.querySelector<HTMLElement>('.workshop-close')
+@@ -4155,13 +4162,14 @@ app.addEventListener('click', async (event) => {
+       break
+     }
+     case 'neighbor-shelf-food': {
+-      if(!dialog.open||panel!=='neighbor')break
++      if(!dialog.open||panel!=='neighbor'||!dialogContent.contains(control)||island.isCrossing())break
+       const recovery=value?getNeighborFoodRecovery(farm,value):undefined
+       if(!recovery||recovery.plan.resident!==communityResident)break
+-      if(!recovery.shelved||!recovery.offer||recovery.offer.id!==control.dataset.food){drawPanel();break}
++      if(!recovery.shelved||recovery.warehouse||!recovery.offer||recovery.offer.id!==control.dataset.food){drawPanel();break}
+       communityRequest={kind:'neighbor',resident:recovery.plan.resident,planId:recovery.plan.id}
+       requestedFood=undefined
+-      await visitPanelAt('village','bay-shop')
++      if(farm.island==='village')openPanel('bay-shop',true,farm.island,'page.unfold',undefined,{neighborShelfFood:recovery.offer.id})
++      else await visitPanelAt('village','bay-shop')
+       break
+     }
+     case 'neighbor-repeat-food': {
+diff --git a/game/tests/market-harvest-shop-return.test.ts b/game/tests/market-harvest-shop-return.test.ts
+index 9791a5b812d1646e63e578afaf407def91299860..d36e620682d7bc4ff752b3f87073cfadf6553462 100644
+--- a/game/tests/market-harvest-shop-return.test.ts
++++ b/game/tests/market-harvest-shop-return.test.ts
+@@ -21,13 +21,16 @@ import { MarketInlineSales,inlineReceiptText } from '../src/market-inline-sale.t
+ import { MarketSaleBrowseMemory } from '../src/market-sale-browse.ts'
+ import { SalePresentation } from '../src/sale-presentation.ts'
+ import { ruCount,ruPlural } from '../src/ru.ts'
+-import { describeFood } from '../src/intent-orders.ts'
++import { describeFood,qualityNames } from '../src/intent-orders.ts'
++import { getNeighborFoodRecovery } from '../src/neighbor-food-recovery.ts'
++import { neighborHelpStatus } from '../src/neighbor-help.ts'
++import { renderIntentDeadline } from '../src/intent-deadline.ts'
+ import { commissionPlayer } from './fixtures/commission-player.ts'
+ import { shoalDefinitions } from '../src/shoal.ts'
+ import { shellDefinitions } from '../src/tide.ts'
+ 
+ const source=(filename:string)=>readFileSync(new URL('../src/'+filename+'.ts',import.meta.url),'utf8')
+-const main=source('main'),shop=source('bay-shop')
++const main=source('main'),shop=source('bay-shop'),community=source('community-ui')
+ function part(s:string,from:string,to:string) {
+   const a=s.indexOf(from),b=s.indexOf(to,a+from.length)
+   assert.ok(a>=0&&b>a,from)
+@@ -44,9 +47,12 @@ const code=stripTypeScriptTypes([
+   part(main,'function closeDialog()', 'const bedTools'),
+   part(main,'function returnFromPanel(', "dialog.addEventListener('keydown',event=>"),
+   'async function enter(control){let value=control.dataset.value;switch(control.dataset.action){',
+-  part(main,"    case 'open-panel':", '\n'),'}}',
++  part(main,"    case 'open-panel':", '\n'),
++  part(main,"    case 'open-neighbor':", "    case 'neighbor-help-house':"),
++  part(main,"    case 'neighbor-shelf-food':", "    case 'neighbor-repeat-food':"),'}}',
++  'const neighborDetail=(()=>{'+part(community,'const escape =','export function neighborPlanLinks(').replaceAll('export function ','function ')+';return neighborDetail})()',
+   shop.slice(shop.indexOf('const escape =')).replace('export function mountBayShop','function mountBayShop'),
+-  "({openPanel,openShopScene,goBack,returnFromPanel,enter,marketCards,selectMarketFamily,selectMarketSaleGroup,marketInlineSales,setTab(value){marketTab=value},stock:goods,view:marketSellView,query(value){marketSaleQuery=value;drawPanel()}})",
++  "({openPanel,openShopScene,goBack,returnFromPanel,enter,marketCards,harbourGoods,neighborDetail,selectMarketFamily,selectMarketSaleGroup,marketInlineSales,setTab(value){marketTab=value},stock:goods,view:marketSellView,query(value){marketSaleQuery=value;drawPanel()}})",
+ ].join('\n'),{mode:'transform',sourceMap:false})
+ 
+ const opening=JSON.parse(readFileSync(new URL('./fixtures/home-progress-actions.json',import.meta.url),'utf8'))
+@@ -63,8 +69,8 @@ const attr=(source:string,key:string)=>source.match(new RegExp('\\s'+key+'(?:="(
+ 
+ /** Parse controls from actual markup; adapt DOM visibility, audio and transitions,
+  * not the source crossing/return, farm, sale model, or shelf handlers. */
+-function visit({guide=true,tab='sell',group='harvest',shopFarm=undefined as F.FarmState|undefined}={}) {
+-  const farm=structuredClone(shopFarm??earned.state),saves:F.FarmState[]=[],crossings:F.IslandId[]=[],raf:(()=>void)[]=[]
++function visit({guide=true,tab='sell',group='harvest',shopFarm=undefined as F.FarmState|undefined,neighborFarm=undefined as F.FarmState|undefined}={}) {
++  const farm=structuredClone(neighborFarm??shopFarm??earned.state),saves:F.FarmState[]=[],crossings:F.IslandId[]=[],raf:(()=>void)[]=[]
+   const document={activeElement:null as Element|null,hidden:false}
+   class Element {
+     readonly dataset: Record<string,string>
+@@ -95,7 +101,7 @@ function visit({guide=true,tab='sell',group='harvest',shopFarm=undefined as F.Fa
+   class ShopHost {
+     nodes:Element[]=[]; markup=''
+     events=new Map<string,(event:{target:Element;preventDefault():void})=>void>()
+-    set innerHTML(markup:string){this.markup=markup;this.nodes=markupNodes(markup,'button|input|form|p|h3')}
++    set innerHTML(markup:string){this.markup=markup;this.nodes=markupNodes(markup,'button|input|form|p|h3|strong')}
+     get innerHTML(){return this.markup}
+     contains(el:Element){return this.nodes.includes(el)}
+     querySelector(q:string){
+@@ -111,7 +117,7 @@ function visit({guide=true,tab='sell',group='harvest',shopFarm=undefined as F.Fa
+   type Grid={scrollTop:number;cards:Element[];querySelectorAll():Element[]}
+   let host:ShopHost|undefined,market='',controls:Element[]=[],grid:Grid|null=null
+   const content={scrollTop:0,contains(el:Element){return controls.includes(el)},
+-    querySelector(q:string){if(q==='#market-sale-results')return grid;if(q==='.bay-shop-close'||q==='.bay-shop-customer-card h3')return host?.querySelector(q)
++    querySelector(q:string){if(q==='#market-sale-results')return grid;if(q==='.bay-shop-close'||q==='.bay-shop-customer-card h3'||q==='[data-neighbor-shelf-result]')return host?.querySelector(q)
+       return controls.find(el=>el.matches(q))??null},
+     querySelectorAll(){return []},
+   }
+@@ -136,7 +142,7 @@ function visit({guide=true,tab='sell',group='harvest',shopFarm=undefined as F.Fa
+     }}
+   let ui: any
+   const ctx={...F,...H,...shopModel,...shopQuantity,...reset,...Object.fromEntries(fields.map(k=>[k,undefined])),
+-    farm,describeFood,searchMarketSales,marketSaleFamilies,shoalDefinitions,shellDefinitions,MarketSaleBrowseMemory,SalePresentation,
++    farm,describeFood,qualityNames,getNeighborFoodRecovery,neighborHelpStatus,renderIntentDeadline,searchMarketSales,marketSaleFamilies,shoalDefinitions,shellDefinitions,MarketSaleBrowseMemory,SalePresentation,
+     MarketInlineSales,inlineReceiptText,BayShopCustomerView,bayShopDayGuidance,bayShopPurchaseReaction,shopRemainderQuote,shopReturnLabel,ruCount,ruPlural,
+     getShopCommissionOffers,shopCommissionView:new ShopCommissionView(),renderBayShopCustomers,
+     signatureResultPicture:()=>'',cookeryResultPicture:()=>'',farmhouseSpecialization:()=>false,
+@@ -153,13 +159,18 @@ function visit({guide=true,tab='sell',group='harvest',shopFarm=undefined as F.Fa
+     restoreFerryPanelView:noop,requestAnimationFrame:(fn:()=>void)=>raf.push(fn),
+     saveFarm(){
+       const next=F.restoreCurrentFarm(JSON.parse(JSON.stringify(farm)))
+-      assert.deepEqual(next,farm,'every navigation or shelf save must retain real stock')
++      // JSON strips cross-realm DOM-adapter prototypes, not any persisted state.
++      assert.deepEqual(next,neighborFarm?JSON.parse(JSON.stringify(farm)):farm,'every navigation or shelf save must retain real stock')
+       saves.push(next!)
+     },
+     drawPanel(){
+       ctx.panelRenderVersion++
+       controls=[]; market=''; grid=null; host=undefined; document.activeElement=null
+       if(ctx.panel==='bay-shop'){host=new ShopHost();ui.openShopScene(host)}
++      if(ctx.panel==='neighbor'){
++        market=ui.neighborDetail(farm,ctx.communityResident,{icon:()=>'',offerIcon:()=>''})
++        controls=markupNodes(market)
++      }
+       if(ctx.panel==='shop-commissions'){
+         market=renderShopCommissions(farm,()=>'',undefined,ctx.shopCommissionView)
+         controls=markupNodes(market,'button|input|select|header|p')
+@@ -173,7 +184,8 @@ function visit({guide=true,tab='sell',group='harvest',shopFarm=undefined as F.Fa
+       }
+     }}
+   ui=runInNewContext(code,ctx)
+-  if(shopFarm)ui.openPanel('bay-shop')
++  if(neighborFarm)void ui.enter(new Element('button','<button data-action="open-neighbor" data-value="bea">'))
++  else if(shopFarm)ui.openPanel('bay-shop')
+   else {
+     // Stock setup and source controls: no directly mutated farm flag, currency or inventory.
+     if(guide){ui.openPanel('guide',true,farm.island,'page.fold');content.scrollTop=17}
+@@ -190,6 +202,8 @@ function visit({guide=true,tab='sell',group='harvest',shopFarm=undefined as F.Fa
+   return {ui,ctx,document,dialog,content,farm,saves,crossings,settle,island,
+     launch(){const control=controls.find(el=>el.dataset.action==='open-panel'&&el.dataset.value==='bay-shop');assert.ok(control);control.focus();void ui.enter(control);return control},
+     scene(){assert.ok(host);return host},
++    foodControl(){const control=controls.find(el=>el.dataset.action==='neighbor-shelf-food');assert.ok(control);return control},
++    async findFood(control=this.foodControl()){control.focus();await ui.enter(control)},
+     grid(){assert.ok(grid);return grid},
+     markup:()=>market,
+     escape(){
+@@ -353,3 +367,92 @@ test('ordinary Orders, a changed day and an away visit do not borrow a previousl
+     assert.doesNotMatch(f.scene().markup,/data-customer="finn" aria-pressed="true"/)
+   }
+ })
++const shelfCommands=JSON.parse(readFileSync(new URL('./fixtures/market-order-selection-commands.json',import.meta.url),'utf8'))
++const shelfFinish=shelfCommands.findIndex((step:{name:string;args:unknown[]})=>step.name==='finishNeighborPlan'&&step.args[0]==='bea:1')
++function earnedNeighborShelf(){
++ const p=commissionPlayer(shelfCommands.slice(0,shelfFinish))
++ assert.equal(p.state.culinary.stock.s1,1);p.cook('s1')
++ const f=p.state,id='signature:s1'
++ assert.deepEqual([f.day,p.actions,f.island,f.culinary.stock.s1],[15,122,'village',2])
++ const catalog=structuredClone(visit({shopFarm:f}).ui.harbourGoods())
++ const unrelated=catalog.filter((item:shopModel.BayShopStock)=>item.quantity>0&&item.id!==id).slice(0,3)
++ assert.deepEqual(unrelated.map((item:shopModel.BayShopStock)=>item.id),['carrot','tomato','apple'])
++ const target=catalog.find((item:shopModel.BayShopStock)=>item.id===id)!
++ for(const [slot,product,amount] of [[0,unrelated[0],1],[1,unrelated[1],1],[2,target,2],[3,unrelated[2],1]] as const){
++  assert.ok(shopQuantity.placeShopQuantity(f.bayShop,slot,product,amount,(key,n)=>H.reserveShopGoods(f,key,n)))
++ }
++ assert.ok(shopModel.setBayShopPrice(f.bayShop,2,37))
++ const recovery=getNeighborFoodRecovery(f,'bea:1')
++ assert.deepEqual([recovery?.state,recovery?.shelved,recovery?.warehouse],['spent',2,undefined])
++ assert.deepEqual(F.restoreCurrentFarm(JSON.parse(JSON.stringify(f))),f)
++ return f
++}
++
++test('Bea’s exact shelved treat opens its one-portion review, then Back preserves the same tea and an independent completion',async()=>{
++ const source=earnedNeighborShelf(),path=visit({neighborFarm:source}),before=structuredClone(path.farm)
++ assert.match(path.markup(),/В лавку за угощением/);assert.doesNotMatch(path.markup(),/Накрыть стол к чаю/)
++ await path.findFood()
++ const host=path.scene()
++ assert.match(host.innerHTML,/data-slot="2" aria-pressed="true"/,'the advertised shortcut owns the exact preserve, not the unrelated carrot in slot 1')
++ assert.equal(host.querySelector('[data-close]')?.getAttribute('aria-label'),'К встрече')
++ assert.match(host.innerHTML,/>К встрече<\/button>/)
++ assert.match(host.innerHTML,/data-return-quantity[^>]*max="1"[^>]*value="1"/)
++ assert.equal(path.document.activeElement?.matches('[data-neighbor-shelf-result]'),true)
++ assert.deepEqual(path.farm,before);assert.deepEqual(path.saves,[]);assert.deepEqual(path.crossings,[])
++ const canceledForm=host.querySelector('[data-return-form]')!
++ host.activate('[data-return-cancel]');host.fire('submit',canceledForm)
++ assert.doesNotMatch(host.innerHTML,/data-return-form/)
++ assert.match(host.innerHTML,/data-slot="2" aria-pressed="true"/)
++ assert.deepEqual(path.farm,before);assert.deepEqual(path.saves,[])
++ host.activate('[data-return-part]')
++ const form=host.querySelector('[data-return-form]')!
++ host.fire('submit',form);host.fire('submit',form)
++ assert.equal(path.farm.culinary.stock.s1,1);assert.equal(path.farm.bayShop.slots[2]?.quantity,1)
++ assert.equal(path.farm.bayShop.slots[2]?.price,37)
++ for(const slot of [0,1,3])assert.deepEqual(path.farm.bayShop.slots[slot],before.bayShop.slots[slot])
++ assert.equal(path.saves.length,1);assert.equal(path.farm.coins,before.coins)
++ host.activate('[data-close]');await path.settle()
++ assert.equal(path.ctx.panel,'neighbor');assert.match(path.markup(),/Накрыть стол к чаю/)
++ assert.equal(path.ctx.communityRequest?.planId,'bea:1')
++ assert.equal(path.farm.neighbors.bea.completed,0)
++ const assembly=shelfCommands[shelfFinish].args[1]
++ assert.ok(F.finishNeighborPlan(path.farm,'bea:1',assembly).ok)
++ const done=structuredClone(path.farm)
++ assert.deepEqual([done.coins,done.culinary.stock.s1,done.bayShop.slots[2]?.quantity],[before.coins+31,0,1])
++ assert.deepEqual(done, F.restoreCurrentFarm(JSON.parse(JSON.stringify(done))))
++ assert.equal(F.finishNeighborPlan(path.farm,'bea:1',assembly).ok,false);assert.deepEqual(path.farm,done)
++ const ordinary=visit({shopFarm:source}).scene()
++ assert.match(ordinary.innerHTML,/data-slot="0" aria-pressed="true"/)
++ assert.doesNotMatch(ordinary.innerHTML,/data-return-form/)
++ assert.equal(ordinary.querySelector('[data-close]')?.getAttribute('aria-label'),'Вернуться в бухту')
++})
++
++test('a detached meeting link and a real buyer invalidating the partial review cannot return the wrong food or buy twice',async()=>{
++ const f=earnedNeighborShelf(),path=visit({neighborFarm:f})
++ const detached=path.foodControl();path.ctx.drawPanel();await path.findFood(detached)
++ assert.equal(path.ctx.panel,'neighbor');assert.deepEqual(path.farm,f);assert.equal(path.saves.length,0)
++ for(const slot of [0,1,3])assert.ok(shopModel.setBayShopPrice(path.farm.bayShop,slot,10000))
++ assert.ok(shopModel.setBayShopPrice(path.farm.bayShop,2,1))
++ await path.findFood()
++ const host=path.scene()
++ host.activate('[data-open]')
++ const form=host.querySelector('[data-return-form]')!;assert.ok(form)
++ const sales=[]
++ for(let i=0;i<12&&sales.length===0;i++)sales.push(...shopModel.advanceBayShop(path.farm.bayShop,1000))
++ assert.equal(sales.length,1);assert.equal(sales[0].product.id,'signature:s1')
++ path.farm.coins+=sales[0].price
++ const sold=structuredClone(path.farm),saved=path.saves.length
++ host.fire('submit',form) // The live form must already reject the current one-item limit.
++ path.ctx.harbourScene.refresh()
++ host.fire('submit',form) // The old, now detached confirmation must also reject.
++ assert.deepEqual(path.farm,sold);assert.equal(path.saves.length,saved)
++ assert.equal(path.farm.culinary.stock.s1,0);assert.equal(path.farm.bayShop.slots[2]?.quantity,1)
++ assert.doesNotMatch(host.innerHTML,/data-return-form/)
++ host.activate('[data-close]');await path.settle()
++ assert.equal(path.ctx.panel,'neighbor');await path.findFood()
++ const singleton=path.scene();assert.match(singleton.innerHTML,/data-slot="2" aria-pressed="true"/)
++ assert.doesNotMatch(singleton.innerHTML,/data-return-form/)
++ assert.equal(path.farm.bayShop.sold,1);assert.equal(path.farm.culinary.stock.s1,0)
++ singleton.activate('[data-return]')
++ assert.equal(path.farm.culinary.stock.s1,1);assert.equal(path.farm.bayShop.sold,1);assert.equal(path.farm.bayShop.revenue,1)
++})
+diff --git a/game/tests/shelved-food.test.ts b/game/tests/shelved-food.test.ts
+index e2522d5391ae7c77020fbaa90d61c0b405d1d10f..d5b4599d8180efa1766f0b2a2485bc79c3b19ad1 100644
+--- a/game/tests/shelved-food.test.ts
++++ b/game/tests/shelved-food.test.ts
+@@ -83,24 +83,29 @@ const visit=(node:ts.Node)=>{if(ts.isCaseClause(node)&&node.expression.getText(s
+ visit(source);assert.ok(clause)
+ const js=ts.transpileModule(`(async()=>{switch('neighbor-shelf-food'){${clause.getText(source)}}})()`,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText
+ function handler(farm:ReturnType<typeof prepared>['farm'],food='signature:s1'){
+-  const destinations:string[]=[],redraws:string[]=[]
++  const destinations:string[]=[],redraws:string[]=[],preview:string[]=[]
++  let attached=true
+   const state={farm,dialog:{open:true},panel:'neighbor',communityResident:'bea',value:'bea:1',control:{dataset:{food}},communityRequest:undefined as unknown,requestedFood:undefined as unknown,
+-    getNeighborFoodRecovery,drawPanel:()=>redraws.push('draw'),visitPanelAt:async(island:string,panel:string)=>{destinations.push(`${island}/${panel}`)}}
+-  return {state,destinations,redraws,run:()=>runInNewContext(js,state) as Promise<void>}
++    dialogContent:{contains:()=>attached},island:{isCrossing:()=>false},getNeighborFoodRecovery,drawPanel:()=>redraws.push('draw'),
++    openPanel:(panel:string,_remember:boolean,island:string,_cue:string,_unused:undefined,entry:{neighborShelfFood:string})=>{
++      destinations.push(`${island}/${panel}`);preview.push(entry.neighborShelfFood)
++    },visitPanelAt:async(island:string,panel:string)=>{destinations.push(`${island}/${panel}`)}}
++  return {state,destinations,redraws,preview,detach:()=>{attached=false},run:()=>runInNewContext(js,state) as Promise<void>}
+ }
+ 
+ test('the actual navigation handler only opens the existing shop and preserves food, shelves, shop status and meeting',async()=>{
+   for(const open of [false,true]){
+     const {farm,id}=prepared();setBayShopOpen(farm.bayShop,open);const before=structuredClone(farm),h=handler(farm,id)
+     h.state.requestedFood=id
+-    await h.run();assert.deepEqual(h.destinations,['village/bay-shop']);assert.deepEqual(farm,before)
++    await h.run();assert.deepEqual(h.destinations,['village/bay-shop'])
++    assert.deepEqual(h.preview,farm.island==='village'?[id]:[]);assert.deepEqual(farm,before)
+     assert.equal(h.state.requestedFood,undefined,'reload must return to the meeting rather than a new cooking route');assert.equal(JSON.stringify(h.state.communityRequest),JSON.stringify({kind:'neighbor',resident:'bea',planId:'bea:1'}))
+     assert.ok(reload(farm))
+   }
+ })
+ 
+ test('closed book, wrong card, stale meeting, changed food and sold-out shelves cannot navigate or auto-repeat',async()=>{
+-  for(const reason of ['closed','panel','resident','plan','food','sold']){
++  for(const reason of ['closed','panel','resident','plan','food','sold','detached','crossing']){
+     const {farm,id}=prepared(),h=handler(farm,id)
+     if(reason==='closed')h.state.dialog.open=false
+     if(reason==='panel')h.state.panel='recipes'
+@@ -108,6 +113,8 @@ test('closed book, wrong card, stale meeting, changed food and sold-out shelves
+     if(reason==='plan')h.state.value='bea:999'
+     if(reason==='food')h.state.control.dataset.food='dish:strawberryTart'
+     if(reason==='sold')farm.bayShop.slots[2]!.quantity=0
++    if(reason==='detached')h.detach()
++    if(reason==='crossing')h.state.island.isCrossing=()=>true
+     const before=structuredClone(farm);await h.run()
+     assert.deepEqual(h.destinations,[]);assert.deepEqual(farm,before);assert.equal(h.state.requestedFood,undefined)
+     if(reason==='food'||reason==='sold')assert.deepEqual(h.redraws,['draw'])
